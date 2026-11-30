@@ -33,42 +33,26 @@ def gapStart (i : Fin 50) : ℕ :=
 
 def gapLength (i : Fin 50) : ℕ := 2 * (i.val + 1)
 
-/-- Test the trial divisors up to the integer square root. -/
+/-- Check possible divisors up to the square root, including the endpoint. -/
 def primeTest (n : ℕ) : Bool :=
-  decide (2 ≤ n) &&
-    (List.range (n.sqrt + 1)).all (fun d => decide (d < 2) || decide (n % d ≠ 0))
+  decide (2 ≤ n) && (List.range (n.sqrt + 1)).all (fun d => decide (d < 2 ∨ ¬ d ∣ n))
 
 lemma primeTest_spec (n : ℕ) : primeTest n = true ↔ n.Prime := by
   rw [Nat.prime_def_le_sqrt]
-  simp only [primeTest, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
-    List.all_eq_true, List.mem_range, Nat.dvd_iff_mod_eq_zero]
+  simp only [primeTest, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.mem_range]
   constructor
   · rintro ⟨hn, h⟩
-    exact ⟨hn, fun m h2 hs => (h m (by omega)).resolve_left (by omega)⟩
+    exact ⟨hn, fun d hd hs => (h d (by omega)).resolve_left (by omega)⟩
   · rintro ⟨hn, h⟩
-    refine ⟨hn, fun m hm => ?_⟩
-    by_cases h2 : m < 2
-    · exact Or.inl h2
-    · exact Or.inr (h m (by omega) (by omega))
+    exact ⟨hn, fun d hd => or_iff_not_imp_left.mpr fun h2 => h d (by omega) (by omega)⟩
 
 set_option maxRecDepth 10000 in
 set_option maxHeartbeats 5000000 in
 lemma table_valid (i : Fin 50) :
-    primeTest (gapStart i) = true ∧ primeTest (gapStart i + gapLength i) = true ∧
-      ∀ j : Fin (gapLength i), 0 < j.val → primeTest (gapStart i + j.val) = false := by
-  fin_cases i <;> decide +kernel
-
-lemma table_prime_gap (i : Fin 50) :
     (gapStart i).Prime ∧ (gapStart i + gapLength i).Prime ∧
-      ∀ r : ℕ, gapStart i < r → r < gapStart i + gapLength i → ¬ r.Prime := by
-  obtain ⟨hstart, hend, hbetween⟩ := table_valid i
-  refine ⟨(primeTest_spec _).mp hstart, (primeTest_spec _).mp hend, ?_⟩
-  intro r hs he hr
-  let j : Fin (gapLength i) := ⟨r - gapStart i, by omega⟩
-  have hj : gapStart i + j.val = r := by dsimp [j]; omega
-  have hf := hbetween j (by dsimp [j]; omega)
-  rw [hj, (primeTest_spec r).mpr hr] at hf
-  contradiction
+      ∀ j : Fin (gapLength i), 0 < j.val → ¬ (gapStart i + j.val).Prime := by
+  simp only [← primeTest_spec]
+  fin_cases i <;> decide +kernel
 
 end OMA.A004277
 
@@ -80,10 +64,13 @@ theorem OMA.solution : OMA.R_oeis_a004277_R1.H1 := by
   have hi : gapLength i = k := by
     simp only [gapLength, i]
     omega
-  obtain ⟨hp, hq, hnone⟩ := table_prime_gap i
+  obtain ⟨hp, hq, hnone⟩ := table_valid i
   have hlt : gapStart i < gapStart i + gapLength i :=
     Nat.lt_add_of_pos_right (by simp [gapLength])
-  obtain ⟨n, hn⟩ := gap_of_consecutive_primes hp hq hlt hnone
+  obtain ⟨n, hn⟩ := gap_of_consecutive_primes hp hq hlt fun r hs he => by
+    let j : Fin (gapLength i) := ⟨r - gapStart i, by omega⟩
+    have hj : gapStart i + j.val = r := by dsimp [j]; omega
+    exact hj ▸ hnone j (by dsimp [j]; omega)
   refine ⟨n, ?_⟩
   change Nat.nth Nat.Prime (n + 1) - Nat.nth Nat.Prime n = k
   rw [hn, Nat.add_sub_cancel_left, hi]
